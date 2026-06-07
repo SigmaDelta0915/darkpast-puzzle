@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>【取扱注意】黒歴史流出パズルゲーム</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+    <style>
+        body { background: #0c0c0c; color: #e0e0e0; text-align: center; font-family: 'Hiragino Kaku Gothic ProN', sans-serif; margin: 0; padding: 20px; overflow: hidden; }
+        h1 { margin: 5px; font-size: 26px; color: #ff3333; letter-spacing: 3px; text-shadow: 0 0 10px #ff0000; }
+        #canvas-container { display: flex; justify-content: center; margin-top: 10px; position: relative; }
+        canvas { border: 6px solid #ff3333; border-top: none; background: #151515; }
+        .score-board { font-size: 22px; margin: 5px; color: #ff9999; }
+        .danger-line { position: absolute; top: 100px; width: 400px; height: 2px; background: repeating-linear-gradient(90deg, #ff0000, #ff0000 10px, transparent 10px, transparent 20px); }
+        
+        /* 1. 【新設】ゲーム開始前の黒歴史入力画面 */
+        #setup-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #111; z-index: 10000; display: flex; justify-content: center; align-items: center; flex-direction: column; }
+        .setup-box { background: #222; padding: 30px; border-radius: 15px; border: 2px solid #ff3333; box-shadow: 0 0 20px rgba(255,51,51,0.5); width: 80%; max-width: 400px; }
+        .setup-box input { width: 90%; padding: 10px; margin: 10px 0; background: #000; border: 1px solid #555; color: #fff; font-size: 14px; border-radius: 5px; }
+        .start-btn { background: #ff3333; color: #fff; border: none; padding: 12px 30px; font-size: 16px; font-weight: bold; border-radius: 5px; cursor: pointer; margin-top: 15px; width: 100%; }
+        .start-btn:hover { background: #cc0000; }
+
+        /* 2. ゲームオーバー時の流出画面 */
+        #leaked-screen { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: #ff0000; z-index: 9999; justify-content: center; align-items: center; flex-direction: column; font-weight: bold; }
+        .leak-text { font-size: 48px; margin: 20px; animation: flash 0.5s infinite alternate; text-shadow: 0 0 20px #ff0000; }
+        .secret-payload { font-size: 28px; color: #fff; background: #ff0000; padding: 10px 30px; border-radius: 10px; margin: 10px; box-shadow: 0 0 30px #ff0000; word-break: break-all; max-width: 80%; }
+        @keyframes flash { 0% { opacity: 0.3; } 100% { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+    <div id="setup-screen">
+        <div class="setup-box">
+            <h2 style="color:#ff3333; margin-top:0;">⚠️ 精神的デスゲーム</h2>
+            <p style="font-size:13px; color:#aaa; text-align:left;">ゲームオーバーになると、ここで入力したあなたの秘密が画面に大爆発します。配信者の方はガチのやつを入力してください。</p>
+            <input type="text" id="input1" placeholder="流出リスク①：恥ずかしい過去の癖など" value="">
+            <input type="text" id="input2" placeholder="流出リスク②：絶対に人に見せられない検索履歴" value="">
+            <input type="text" id="input3" placeholder="流出リスク③：黒歴史ポエム・人間関係の闇" value="">
+            <button class="start-btn" onclick="startGame()">隠蔽パズルを開始する</button>
+        </div>
+    </div>
+
+    <h1>BLACK HISTORY MERGE</h1>
+    <div class="score-board">隠蔽スコア: <span id="score">0</span></div>
+    <div style="font-size: 13px; color: #888;">操作: マウス移動で狙い、クリックで「黒歴史の種」を投下</div>
+    
+    <div id="canvas-container">
+        <div class="danger-line"></div>
+    </div>
+
+    <div id="leaked-screen">
+        <div class="leak-text">⚠️ 警告：黒歴史の完全流出 ⚠️</div>
+        <div style="font-size: 20px; color: #aaa; margin-bottom: 20px;">プレイヤーの秘匿情報が画面に開示されました：</div>
+        <div class="secret-payload" id="leak1"></div>
+        <div class="secret-payload" id="leak2"></div>
+        <div class="secret-payload" id="leak3"></div>
+        <button onclick="location.reload()" style="margin-top:30px; padding:10px 20px; background:#222; color:#fff; border:1px solid #ff0000; cursor:pointer; border-radius:5px;">もう一度挑戦する</button>
+    </div>
+
+    <script>
+        let MY_DARK_PAST = [];
+
+        // 入力を読み込んでゲームを開始する関数
+        function startGame() {
+            const i1 = document.getElementById('input1').value.trim();
+            const i2 = document.getElementById('input2').value.trim();
+            const i3 = document.getElementById('input3').value.trim();
+
+            // 未入力なら自動でデフォルトのダミーを入れる
+            MY_DARK_PAST = [
+                i1 || "（未入力：隠すほどの歴史もない一般人）",
+                i2 || "（未入力：クリーンなインターネットエリート）",
+                i3 || "（未入力：何も怯えるものはない無敵の人）"
+            ];
+
+            // 入力画面を消してゲームスタート
+            document.getElementById('setup-screen').style.display = 'none';
+            spawnNext();
+        }
+
+        const { Engine, Render, Runner, Bodies, Composite, Body, Events } = Matter;
+
+        const width = 400;
+        const height = 600;
+        let score = 0;
+        let currentElement = null;
+        let canDrop = true;
+        let isGameOver = false;
+
+        const ITEM_TYPES = [
+            { radius: 15, color: '#333', label: '🤫' },
+            { radius: 22, color: '#442222', label: '📱' },
+            { radius: 30, color: '#661111', label: '✉️' },
+            { radius: 38, color: '#880000', label: '📓' },
+            { radius: 48, color: '#aa0000', label: '📸' },
+            { radius: 65, color: '#cc0000', label: '💀' }
+        ];
+
+        const engine = Engine.create({ gravity: { y: 1.2 } });
+        const container = document.getElementById('canvas-container');
+        
+        const render = Render.create({
+            element: container,
+            engine: engine,
+            options: { width: width, height: height, wireframes: false, background: '#151515' }
+        });
+
+        const wallOptions = { isStatic: true, render: { fillStyle: '#ff3333' } };
+        Composite.add(engine.world, [
+            Bodies.rectangle(width / 2, height + 20, width, 50, wallOptions),
+            Bodies.rectangle(-20, height / 2, 50, height, wallOptions),
+            Bodies.rectangle(width + 20, height / 2, 50, height, wallOptions)
+        ]);
+
+        Render.run(render);
+        const runner = Runner.create();
+        Runner.run(runner, engine);
+
+        function createItem(x, y, index, isStatic = false) {
+            const config = ITEM_TYPES[index];
+            const item = Bodies.circle(x, y, config.radius, {
+                isStatic: isStatic, restitution: 0.2, friction: 0.1,
+                label: 'item_' + index
+            });
+            item.itemIndex = index;
+            item.spawnTime = Date.now();
+            return item;
+        }
+
+        function spawnNext() {
+            if (!canDrop || isGameOver || MY_DARK_PAST.length === 0) return;
+            const randomIndex = Math.floor(Math.random() * 3);
+            currentElement = createItem(width / 2, 40, randomIndex, true);
+            Composite.add(engine.world, currentElement);
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            if (!currentElement || !canDrop || isGameOver) return;
+            const rect = render.canvas.getBoundingClientRect();
+            let mouseX = e.clientX - rect.left;
+            const radius = ITEM_TYPES[currentElement.itemIndex].radius;
+            if (mouseX < radius) mouseX = radius;
+            if (mouseX > width - radius) mouseX = width - radius;
+            Body.setPosition(currentElement, { x: mouseX, y: 40 });
+        });
+
+        window.addEventListener('click', () => {
+            if (!currentElement || !canDrop || isGameOver) return;
+            canDrop = false;
+            Body.setStatic(currentElement, false);
+            currentElement = null;
+            setTimeout(() => { canDrop = true; spawnNext(); }, 700);
+        });
+
+        Events.on(engine, 'collisionStart', (event) => {
+            event.pairs.forEach((pair) => {
+                const bodyA = pair.bodyA;
+                const bodyB = pair.bodyB;
+                if (bodyA.label?.startsWith('item_') && bodyB.label?.startsWith('item_')) {
+                    if (bodyA.itemIndex === bodyB.itemIndex) {
+                        const currentIndex = bodyA.itemIndex;
+                        if (currentIndex >= ITEM_TYPES.length - 1) return;
+
+                        const midX = (bodyA.position.x + bodyB.position.x) / 2;
+                        const midY = (bodyA.position.y + bodyB.position.y) / 2;
+
+                        if (Composite.allBodies(engine.world).includes(bodyA) && Composite.allBodies(engine.world).includes(bodyB)) {
+                            Composite.remove(engine.world, [bodyA, bodyB]);
+                            score += (currentIndex + 1) * 10;
+                            document.getElementById('score').innerText = score;
+
+                            const newItem = createItem(midX, midY, currentIndex + 1);
+                            Composite.add(engine.world, newItem);
+                        }
+                    }
+                }
+            });
+        });
+
+        Events.on(render, 'afterRender', () => {
+            const context = render.context;
+            Composite.allBodies(engine.world).forEach((body) => {
+                if (body.label?.startsWith('item_')) {
+                    const index = body.itemIndex;
+                    const config = ITEM_TYPES[index];
+                    
+                    context.save();
+                    context.translate(body.position.x, body.position.y);
+                    context.rotate(body.angle);
+                    context.font = `${config.radius * 1.1}px sans-serif`;
+                    context.textAlign = 'center';
+                    context.textBaseline = 'middle';
+                    context.fillText(config.label, 0, 0);
+                    context.restore();
+
+                    // ライン越え判定（1.5秒以上）
+                    if (!body.isStatic && body.position.y < 100 && Date.now() - body.spawnTime > 1500) {
+                        triggerLeak();
+                    }
+                }
+            });
+        });
+
+        function triggerLeak() {
+            if (isGameOver) return;
+            isGameOver = true;
+            
+            document.getElementById('leak1').innerText = "1. " + MY_DARK_PAST[0];
+            document.getElementById('leak2').innerText = "2. " + MY_DARK_PAST[1];
+            document.getElementById('leak3').innerText = "3. " + MY_DARK_PAST[2];
+            
+            document.getElementById('leaked-screen').style.display = 'flex';
+        }
+    </script>
+</body>
+</html>
