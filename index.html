@@ -5,24 +5,30 @@
     <title>【取扱注意】黒歴史流出パズルゲーム</title>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
     <style>
-        body { background: #0c0c0c; color: #e0e0e0; text-align: center; font-family: 'Hiragino Kaku Gothic ProN', sans-serif; margin: 0; padding: 20px; overflow: hidden; }
+        body { background: #0c0c0c; color: #e0e0e0; text-align: center; font-family: 'Hiragino Kaku Gothic ProN', sans-serif; margin: 0; padding: 20px; overflow: hidden; user-select: none; }
         h1 { margin: 5px; font-size: 26px; color: #ff3333; letter-spacing: 3px; text-shadow: 0 0 10px #ff0000; }
         #canvas-container { display: flex; justify-content: center; margin-top: 10px; position: relative; }
         canvas { border: 6px solid #ff3333; border-top: none; background: #151515; }
         .score-board { font-size: 22px; margin: 5px; color: #ff9999; }
+        
+        /* 🚨 赤いデッドライン */
         .danger-line { position: absolute; top: 100px; width: 400px; height: 2px; background: repeating-linear-gradient(90deg, #ff0000, #ff0000 10px, transparent 10px, transparent 20px); }
         
-        /* 1. 【新設】ゲーム開始前の黒歴史入力画面 */
+        /* ⏰ 新機能：画面中央に出るデカいカウントダウン */
+        #countdown-timer { display: none; position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%); font-size: 90px; font-weight: bold; color: #ff3333; text-shadow: 0 0 30px #ff0000; z-index: 50; animation: pulse 0.5s infinite alternate; }
+        @keyframes pulse { 0% { transform: translate(-50%, -50%) scale(0.9); } 100% { transform: translate(-50%, -50%) scale(1.1); } }
+
+        /* ゲーム開始前の黒歴史入力画面 */
         #setup-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #111; z-index: 10000; display: flex; justify-content: center; align-items: center; flex-direction: column; }
         .setup-box { background: #222; padding: 30px; border-radius: 15px; border: 2px solid #ff3333; box-shadow: 0 0 20px rgba(255,51,51,0.5); width: 80%; max-width: 400px; }
         .setup-box input { width: 90%; padding: 10px; margin: 10px 0; background: #000; border: 1px solid #555; color: #fff; font-size: 14px; border-radius: 5px; }
         .start-btn { background: #ff3333; color: #fff; border: none; padding: 12px 30px; font-size: 16px; font-weight: bold; border-radius: 5px; cursor: pointer; margin-top: 15px; width: 100%; }
         .start-btn:hover { background: #cc0000; }
 
-        /* 2. ゲームオーバー時の流出画面 */
+        /* ゲームオーバー時の流出画面 */
         #leaked-screen { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; color: #ff0000; z-index: 9999; justify-content: center; align-items: center; flex-direction: column; font-weight: bold; }
         .leak-text { font-size: 48px; margin: 20px; animation: flash 0.5s infinite alternate; text-shadow: 0 0 20px #ff0000; }
-        .secret-payload { font-size: 28px; color: #fff; background: #ff0000; padding: 10px 30px; border-radius: 10px; margin: 10px; box-shadow: 0 0 30px #ff0000; word-break: break-all; max-width: 80%; }
+        .secret-payload { font-size: 24px; color: #fff; background: #ff0000; padding: 12px 30px; border-radius: 10px; margin: 10px; box-shadow: 0 0 30px #ff0000; word-break: break-all; max-width: 80%; }
         @keyframes flash { 0% { opacity: 0.3; } 100% { opacity: 1; } }
     </style>
 </head>
@@ -32,9 +38,9 @@
         <div class="setup-box">
             <h2 style="color:#ff3333; margin-top:0;">⚠️ 精神的デスゲーム</h2>
             <p style="font-size:13px; color:#aaa; text-align:left;">ゲームオーバーになると、ここで入力したあなたの秘密が画面に大爆発します。配信者の方はガチのやつを入力してください。</p>
-            <input type="text" id="input1" placeholder="流出リスク①：恥ずかしい過去の癖など" value="">
-            <input type="text" id="input2" placeholder="流出リスク②：絶対に人に見せられない検索履歴" value="">
-            <input type="text" id="input3" placeholder="流出リスク③：黒歴史ポエム・人間関係の闇" value="">
+            <input type="text" id="input1" placeholder="流出リスク①：恥ずかしい過去の癖など">
+            <input type="text" id="input2" placeholder="流出リスク②：絶対に人に見せられない検索履歴">
+            <input type="text" id="input3" placeholder="流出リスク③：黒歴史ポエム・人間関係の闇">
             <button class="start-btn" onclick="startGame()">隠蔽パズルを開始する</button>
         </div>
     </div>
@@ -43,8 +49,9 @@
     <div class="score-board">隠蔽スコア: <span id="score">0</span></div>
     <div style="font-size: 13px; color: #888;">操作: マウス移動で狙い、クリックで「黒歴史の種」を投下</div>
     
-    <div id="canvas-container">
+    <div id="canvas-container" style="position: relative;">
         <div class="danger-line"></div>
+        <div id="countdown-timer">3.5</div>
     </div>
 
     <div id="leaked-screen">
@@ -58,22 +65,21 @@
 
     <script>
         let MY_DARK_PAST = [];
+        let isStarted = false;
 
-        // 入力を読み込んでゲームを開始する関数
         function startGame() {
             const i1 = document.getElementById('input1').value.trim();
             const i2 = document.getElementById('input2').value.trim();
             const i3 = document.getElementById('input3').value.trim();
 
-            // 未入力なら自動でデフォルトのダミーを入れる
             MY_DARK_PAST = [
                 i1 || "（未入力：隠すほどの歴史もない一般人）",
                 i2 || "（未入力：クリーンなインターネットエリート）",
                 i3 || "（未入力：何も怯えるものはない無敵の人）"
             ];
 
-            // 入力画面を消してゲームスタート
             document.getElementById('setup-screen').style.display = 'none';
+            isStarted = true;
             spawnNext();
         }
 
@@ -86,6 +92,7 @@
         let canDrop = true;
         let isGameOver = false;
 
+        // 🤫➔📱➔✉️➔📓➔📸➔💀 の順番で大きくなる
         const ITEM_TYPES = [
             { radius: 15, color: '#333', label: '🤫' },
             { radius: 22, color: '#442222', label: '📱' },
@@ -127,7 +134,7 @@
         }
 
         function spawnNext() {
-            if (!canDrop || isGameOver || MY_DARK_PAST.length === 0) return;
+            if (!canDrop || isGameOver || !isStarted) return;
             const randomIndex = Math.floor(Math.random() * 3);
             currentElement = createItem(width / 2, 40, randomIndex, true);
             Composite.add(engine.world, currentElement);
@@ -176,8 +183,13 @@
             });
         });
 
+        // ⏱️ タイマー管理用変数
+        let overflowStartTime = null;
+
         Events.on(render, 'afterRender', () => {
             const context = render.context;
+            let isOverflowing = false;
+
             Composite.allBodies(engine.world).forEach((body) => {
                 if (body.label?.startsWith('item_')) {
                     const index = body.itemIndex;
@@ -192,17 +204,40 @@
                     context.fillText(config.label, 0, 0);
                     context.restore();
 
-                    // ライン越え判定（1.5秒以上）
+                    // 落とした後、1.5秒以上経ったアイコンが100px（赤い線）より上にあるかチェック
                     if (!body.isStatic && body.position.y < 100 && Date.now() - body.spawnTime > 1500) {
-                        triggerLeak();
+                        isOverflowing = true;
                     }
                 }
             });
+
+            // 🚨 3.5秒のカウントダウン処理
+            const timerElement = document.getElementById('countdown-timer');
+            if (isOverflowing && !isGameOver) {
+                if (overflowStartTime === null) {
+                    overflowStartTime = Date.now();
+                }
+                
+                const elapsed = (Date.now() - overflowStartTime) / 1000;
+                const remaining = Math.max(0, 3.5 - elapsed).toFixed(1); // 残り秒数（3.5秒からカウントダウン）
+                
+                timerElement.style.display = 'block';
+                timerElement.innerText = remaining;
+
+                if (elapsed >= 3.5) {
+                    triggerLeak();
+                }
+            } else {
+                // 線より下に沈んだらセーフ、タイマーリセット
+                overflowStartTime = null;
+                timerElement.style.display = 'none';
+            }
         });
 
         function triggerLeak() {
             if (isGameOver) return;
             isGameOver = true;
+            document.getElementById('countdown-timer').style.display = 'none';
             
             document.getElementById('leak1').innerText = "1. " + MY_DARK_PAST[0];
             document.getElementById('leak2').innerText = "2. " + MY_DARK_PAST[1];
